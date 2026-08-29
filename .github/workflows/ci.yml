@@ -1,0 +1,96 @@
+name: CI/CD
+
+# Bewusst 3 Stufen, jede baut auf der vorherigen auf (needs:) -- kein Sinn,
+# ein kaputtes Image zu bauen, wenn schon der Code-Test scheitert.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+env:
+  # Fake-Key, NICHT das echte Secret: reicht aus, damit der OpenAI-Client
+  # beim Modul-Import (client = OpenAI(api_key=...)) nicht sofort crasht.
+  # Es findet in diesem Workflow kein echter API-Call statt -> keine Kosten,
+  # kein echtes Secret noetig.
+  OPENAI_API_KEY: ci-dummy-key-not-real
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Dependencies installieren
+        run: pip install -r requirements-dev.txt
+
+      - name: Syntax-Check
+        run: python -m py_compile *.py
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Tests
+        run: pytest -v
+
+  docker-smoke-test:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image bauen
+        run: docker build -t rag-api-ci .
+
+      - name: Container starten und /health pruefen
+        run: |
+          docker run -d --name rag-ci -p 8000:8000 -e OPENAI_API_KEY=ci-dummy-key-not-real rag-api-ci
+          # kurz warten, bis uvicorn hochgefahren ist
+          for i in $(seq 1 10); do
+            curl -sf http://localhost:8000/health && break
+            sleep 1
+          done
+          curl -sf http://localhost:8000/health
+        # Genau dieser Schritt haette den echten PermissionError (non-root
+        # User konnte main.py nicht lesen) sofort in CI aufgedeckt, statt
+        # erst beim manuellen "docker compose up" auf dem eigenen Rechner.
+
+      - name: Logs zeigen (nur bei Fehlschlag relevant)
+        if: failure()
+        run: docker logs rag-ci
+
+      - name: Aufraeumen
+        if: always()
+        run: docker rm -f rag-ci || true
+
+  publish:
+    needs: docker-smoke-test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Login bei GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          # GITHUB_TOKEN wird von Actions automatisch bereitgestellt,
+          # kein eigenes Secret anlegen noetig.
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Image bauen und pushen
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:latest
+            ghcr.io/${{ github.repository }}:${{ github.sha }}

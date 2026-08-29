@@ -1,0 +1,12 @@
+services:
+  rag-api:
+    build: .
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    volumes:
+      # chroma_db wird EINMAL lokal mit "python embed_store.py" gebaut und dann
+      # nur noch gemountet -- der Container haelt keinen persistenten Zustand.
+      - ./chroma_db:/app/chroma_db
+      - ./data:/app/data
