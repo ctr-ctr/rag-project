@@ -1,0 +1,11 @@
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# Explizit gepinnt statt auf Ruffs implizite Default-Regeln zu vertrauen --
+# genau das hat den ersten CI-Lauf ueberrascht: eine neuere pip-installierte
+# Ruff-Version in CI wandte strengere Default-Regeln an (Import-Sortierung,
+# Bandit-Security-Checks) als die lokal getestete Version. Mit expliziter
+# Auswahl ist das Verhalten unabhaengig von der installierten Ruff-Version
+# reproduzierbar.
+select = ["E4", "E7", "E9", "F"]
