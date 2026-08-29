@@ -9,3 +9,10 @@ line-length = 100
 # Auswahl ist das Verhalten unabhaengig von der installierten Ruff-Version
 # reproduzierbar.
 select = ["E4", "E7", "E9", "F"]
+
+[tool.pytest.ini_options]
+# Ohne das findet pytest beim Sammeln von tests/test_health.py das
+# Root-Level-Modul main.py nicht (ModuleNotFoundError) -- pytest fuegt
+# standardmaessig nur den Ordner der Testdatei selbst zum Python-Suchpfad
+# hinzu, nicht das Projekt-Hauptverzeichnis.
+pythonpath = ["."]
